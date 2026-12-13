@@ -1,47 +1,38 @@
-const { Client, LocalAuth } = require('whatsapp-web.js');
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason } = require('@whiskeysockets/baileys');
 const qrcode = require('qrcode-terminal');
+const express = require('express');
+const app = express();
+const PORT = process.env.PORT || 3000;
+app.get('/', (req,res)=>res.send('Black Chestarr Bot is Live!'));
+app.listen(PORT, ()=>console.log('Server on '+PORT));
 
-const client = new Client({
-    authStrategy: new LocalAuth({ dataPath: './session' }),
-    puppeteer: {
-        headless: true,
-        args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu']
+async function start(){
+  const { state, saveCreds } = await useMultiFileAuthState('auth');
+  const sock = makeWASocket({ auth: state, printQRInTerminal: false, logger: require('pino')({level:'silent'}) });
+  sock.ev.on('creds.update', saveCreds);
+  sock.ev.on('connection.update', (u)=>{
+    const { connection, lastDisconnect, qr } = u;
+    if(qr){ console.log('=== SCAN THIS QR ==='); qrcode.generate(qr, {small:true}); }
+    if(connection==='close'){
+      const shouldReconnect = lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut;
+      console.log('Closed, reconnecting...', shouldReconnect);
+      if(shouldReconnect) start();
+    } else if(connection==='open'){ console.log('✅ CONNECTED! Black Chestarr is Online!'); }
+  });
+  sock.ev.on('messages.upsert', async ({messages})=>{
+    const msg = messages[0];
+    if(!msg.message || msg.key.fromMe) return;
+    const from = msg.key.remoteJid;
+    const text = msg.message.conversation || msg.message.extendedTextMessage?.text || '';
+    if(text.toLowerCase()==='.menu' || text.toLowerCase()==='hi' || text.toLowerCase()==='hello'){
+      await sock.sendMessage(from, {text: '🔥 *BLACK CHESTARR BOT* 🔥\n\nNyora .menu kuti uone menu\nBot iri online!'});
     }
-});
-
-client.on('qr', (qr) => {
-    console.log('QR_CODE:' + qr);
-    qrcode.generate(qr, { small: true });
-});
-
-client.on('ready', () => {
-    console.log('Black Chestarr Bot ONLINE 24/7');
-});
-
-client.on('message', async (msg) => {
-    const text = msg.body.toLowerCase().trim();
-    const name = msg._data.notifyName || 'Boss';
-    if (msg.from.includes('@g.us')) return;
-
-    if (['hi','hello','hey','yo','mhoro','song','rwiyo','menu','1','2','3','4'].includes(text) || text.includes('chestarr')) {
-        if (text === '1') {
-            await msg.reply(`🔥 *TIRI KUMUSORO - Black Chestarr* 🔥\n\nTeerera pano:\n👉 ISA YOUTUBE LINK YAKO\n\nNyora *MENU* kuti udzokere`);
-            return;
-        }
-        if (text === '2') {
-            await msg.reply(`📅 *KUNDIBHUKA - Black Chestarr*\n\n📞 WhatsApp: +263 ISA NUMBER YAKO\n💰 Mari: ISA PRICE YAKO\n\nNyora *MENU* kuti udzokere`);
-            return;
-        }
-        if (text === '3') {
-            await msg.reply(`📱 *NDITEVERE - BLACK CHESTARR*\n\nTikTok: ISA TIKTOK LINK\nYouTube: ISA YOUTUBE LINK\nInstagram: ISA INSTAGRAM LINK\n\nTiri kumusoro 🔥\n\nNyora *MENU* kuti udzokere`);
-            return;
-        }
-        if (text === '4') {
-            await msg.reply(`🎤 *NDIANI BLACK CHESTARR?*\n\nNdakabva kughetto, ndava kumusoro!\nRwiyo rutsva TIRI KUMUSORO rwave kubuda!\n\nNyora *MENU* kuti udzokere`);
-            return;
-        }
-        await msg.reply(`Mhoro ${name} 🔥 Ndi *BLACK CHESTARR*\n\nTiri kumusoro, hatidzokere pasi!\n\nSarudza:\n*1* - 🎵 Teerera rwiyo rwangu\n*2* - 📅 Ndibhuke ku show\n*3* - 📱 Nditevere\n*4* - 🎤 Ndiani Black Chestarr?\n\nNyora chete number!`);
+    if(text.toLowerCase()==='.menu'){
+      await sock.sendMessage(from, {text: '🔥 *MENU* 🔥\n\n.menu - Menu\n.ping - Check bot\n.owner - Owner'});
     }
-});
-
-client.initialize();
+    if(text.toLowerCase()==='.ping'){
+      await sock.sendMessage(from, {text: 'Pong! 🏓 Bot iri kushanda!'});
+    }
+  });
+}
+start();
